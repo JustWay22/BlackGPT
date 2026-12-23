@@ -1,368 +1,256 @@
 (() => {
+"use strict";
 
-const canvas = document.getElementById("brain");
+const $ = id => document.getElementById(id);
+let me = { user: null };
+let csrf = "";
+let busy = false;
+let deep = false;
+let toastTimer;
 
-const ctx = canvas.getContext("2d");
-
-const reduced = window.matchMedia(
-  "(prefers-reduced-motion: reduce)"
-).matches;
-
-let width = 0;
-let height = 0;
-
-let nodes = [];
-let edges = [];
-let pulses = [];
-
-let frame = null;
-
-let mouseX = 0;
-let mouseY = 0;
-
-let targetX = 0;
-let targetY = 0;
-
-function random(min,max){
-  return min + Math.random() * (max-min);
+async function api(url, body) {
+  const options = { credentials: "same-origin" };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers = { "Content-Type": "application/json", "X-CSRF-Token": csrf };
+    options.body = JSON.stringify(body);
+  }
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new Error("Нет связи с сервером.");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (data.csrf) csrf = data.csrf;
+  if (!response.ok) {
+    const e = new Error(data.error || data.message || "Ошибка сервера: " + response.status);
+    e.status = response.status;
+    throw e;
+  }
+  return data;
 }
 
-function insideBrain(x,y){
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 5000);
+}
 
-  const shapes = [
-    [-.31,-.42,.39,.37],
-    [.31,-.42,.39,.37],
+function open(id) {
+  if (!$(id).open) $(id).showModal();
+}
 
-    [-.57,-.15,.35,.42],
-    [.57,-.15,.35,.42],
+function render() {
+  const u = me.user;
+  $("account").textContent = u ? "Аккаунт" : "Войти";
+  $("trial").classList.toggle("hidden", !!u);
+  $("balance").classList.toggle("hidden", !u);
+  if (u) {
+    const left = u.pro ? u.pro_left : u.free;
+    $("remaining").textContent = "Осталось запросов: " + left;
+    $("profileEmail").textContent = u.email;
+    $("profilePlan").textContent = u.pro ? "PRO" : "Бесплатный";
+    $("profileBalance").textContent = "Осталось запросов: " + left;
+  }
+  $("price").textContent = me.price + " ₽";
+  $("period").textContent = " / " + me.days + " дней";
+  $("quota").textContent = me.quota + " запросов";
+}
 
-    [-.27,-.04,.41,.62],
-    [.27,-.04,.41,.62],
+function addMessage(role, text) {
+  document.body.classList.add("chat-mode");
+  $("welcome").classList.add("hidden");
+  $("suggestions").classList.add("hidden");
+  $("conversation").classList.remove("hidden");
 
-    [-.55,.27,.33,.34],
-    [.55,.27,.33,.34],
+  const box = document.createElement("div");
+  box.className = "message " + role;
+  if (role === "assistant") {
+    const name = document.createElement("div");
+    name.className = "message-name";
+    name.textContent = "BLACKGPT";
+    box.append(name);
+  }
+  const content = document.createElement("div");
+  content.className = "message-content";
+  content.textContent = text;
+  box.append(content);
+  $("messages").append(box);
+  box.scrollIntoView({ block: "end" });
+  return box;
+}
 
-    [-.24,.43,.36,.30],
-    [.24,.43,.36,.30]
-  ];
+function home() {
+  $("messages").replaceChildren();
+  document.body.classList.remove("chat-mode");
+  $("welcome").classList.remove("hidden");
+  $("suggestions").classList.remove("hidden");
+  $("conversation").classList.add("hidden");
+}
 
-  const inside = shapes.some(s => {
+async function loadHistory() {
+  const data = await api("/api/history");
+  $("messages").replaceChildren();
+  data.messages.forEach(m => addMessage(m.role, m.content));
+}
 
-    const a = (x-s[0])/s[2];
-    const b = (y-s[1])/s[3];
+$("composer").addEventListener("submit", async e => {
+  e.preventDefault();
+  const text = $("prompt").value.trim();
+  if (!text || busy) return;
+  busy = true;
+  $("send").disabled = true;
+  const question = addMessage("user", text);
+  const waiting = addMessage("assistant", "Думаю…");
+  $("prompt").value = "";
+  try {
+    const data = await api("/api/chat", { message: text, deep });
+    waiting.querySelector(".message-content").textContent = data.answer;
+    if (data.user) me.user = data.user;
+    render();
+  } catch (err) {
+    question.remove();
+    waiting.remove();
+    $("prompt").value = text;
+    if (!$("messages").children.length) home();
+    if (err.status === 401) open("authModal");
+    else if (err.status === 402) open("payModal");
+    else toast(err.message);
+  } finally {
+    busy = false;
+    $("send").disabled = false;
+  }
+});
 
-    return a*a + b*b < 1;
+$("prompt").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    $("composer").requestSubmit();
+  }
+});
 
+$("emailForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("authError").textContent = "";
+  $("emailButton").disabled = true;
+  try {
+    await api("/api/auth/send", { email: $("email").value.trim() });
+    $("emailForm").classList.add("hidden");
+    $("codeForm").classList.remove("hidden");
+    $("code").focus();
+  } catch (err) {
+    $("authError").textContent = err.message;
+  } finally {
+    $("emailButton").disabled = false;
+  }
+});
+
+$("codeForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("authError").textContent = "";
+  $("codeButton").disabled = true;
+  try {
+    const data = await api("/api/auth/verify", {
+      email: $("email").value.trim(),
+      code: $("code").value.trim()
+    });
+    me.user = data.user;
+    render();
+    $("authModal").close();
+    $("code").value = "";
+    $("codeForm").classList.add("hidden");
+    $("emailForm").classList.remove("hidden");
+    await loadHistory();
+    toast("Вы вошли в аккаунт.");
+  } catch (err) {
+    $("authError").textContent = err.message;
+  } finally {
+    $("codeButton").disabled = false;
+  }
+});
+
+$("changeEmail").onclick = () => {
+  $("codeForm").classList.add("hidden");
+  $("emailForm").classList.remove("hidden");
+  $("authError").textContent = "";
+};
+
+$("account").onclick = () => open(me.user ? "profileModal" : "authModal");
+$("try").onclick = () => open("authModal");
+$("home").onclick = home;
+["pricing", "upgrade", "profilePro"].forEach(id => {
+  $(id).onclick = () => { $("profileModal").close(); open("payModal"); };
+});
+
+document.querySelectorAll("[data-close]").forEach(button => {
+  button.addEventListener("click", () => $(button.dataset.close).close());
+});
+
+document.querySelectorAll("[data-prompt]").forEach(button => {
+  button.addEventListener("click", () => {
+    $("prompt").value = button.dataset.prompt;
+    $("prompt").focus();
   });
+});
 
-  const middle =
-    Math.abs(x + Math.sin(y*14)*.014)
-    < .032 && y < .52;
+$("deep").onclick = () => {
+  deep = !deep;
+  $("deep").setAttribute("aria-pressed", String(deep));
+  $("deep").classList.toggle("active", deep);
+};
 
-  return inside && !middle;
-}
+$("logout").onclick = async () => {
+  try {
+    await api("/api/logout", {});
+    me.user = null;
+    $("profileModal").close();
+    home();
+    render();
+  } catch (err) { toast(err.message); }
+};
 
-function generate(){
+$("clear").onclick = async () => {
+  try {
+    await api("/api/history/clear", {});
+    $("profileModal").close();
+    home();
+    toast("История удалена.");
+  } catch (err) { toast(err.message); }
+};
 
-  const rect = canvas.getBoundingClientRect();
-
-  if(!rect.width || !rect.height)return;
-
-  width = rect.width;
-  height = rect.height;
-
-  const dpr = Math.min(
-    window.devicePixelRatio || 1,
-    2
-  );
-
-  canvas.width = width*dpr;
-  canvas.height = height*dpr;
-
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-
-  nodes = [];
-  edges = [];
-  pulses = [];
-
-  const count =
-    window.innerWidth < 700 ? 290 : 470;
-
-  while(nodes.length < count){
-
-    const x = random(-1,1);
-    const y = random(-.85,.8);
-
-    if(!insideBrain(x,y))continue;
-
-    nodes.push({
-      x,
-      y,
-      z:random(-.55,.55),
-      phase:random(0,Math.PI*2),
-      radius:random(.5,1.7),
-      opacity:random(.4,1)
-    });
-
-  }
-
-  for(let i=0;i<nodes.length;i++){
-
-    const nearest = [];
-
-    for(let j=i+1;j<nodes.length;j++){
-
-      const dx = nodes[i].x - nodes[j].x;
-      const dy = nodes[i].y - nodes[j].y;
-
-      const distance = Math.hypot(dx,dy);
-
-      if(distance < .175){
-
-        nearest.push({
-          index:j,
-          distance
-        });
-
-      }
-
-    }
-
-    nearest.sort((a,b)=>
-      a.distance-b.distance
-    );
-
-    nearest.slice(0,4).forEach(item=>{
-
-      edges.push({
-        a:i,
-        b:item.index,
-        phase:random(0,6.28),
-        opacity:random(.15,.55)
-      });
-
-    });
-
-  }
-
-  for(let i=0;i<25;i++){
-
-    pulses.push({
-      edge:Math.floor(
-        Math.random()*edges.length
-      ),
-      progress:Math.random(),
-      speed:random(.002,.008)
-    });
-
-  }
-
-}
-
-function draw(time){
-
-  if(
-    document.hidden ||
-    document.body.classList.contains("chat-mode")
-  ){
-
-    frame = null;
+$("buy").onclick = async () => {
+  if (!me.user) {
+    $("payModal").close();
+    open("authModal");
     return;
-
   }
+  $("payError").textContent = "";
+  try {
+    const data = await api("/api/payment/create", {});
+    location.href = data.url;
+  } catch (err) {
+    $("payError").textContent = err.message;
+  }
+};
 
-  const t = reduced ? 0 : time*.001;
-
-  ctx.clearRect(0,0,width,height);
-
-  mouseX += (targetX-mouseX)*.04;
-  mouseY += (targetY-mouseY)*.04;
-
-  const scaleX = Math.min(
-    width*.42,
-    height*.65
-  );
-
-  const scaleY = height*.55;
-
-  const positions = nodes.map(n=>({
-
-    x:
-      width*.5 +
-      n.x*scaleX +
-      mouseX*n.z*21 +
-      Math.sin(t*.55+n.phase)*1.3,
-
-    y:
-      height*.51 +
-      n.y*scaleY +
-      mouseY*n.z*13 +
-      Math.cos(t*.63+n.phase)*1.3
-
-  }));
-
-  edges.forEach(edge=>{
-
-    const a = positions[edge.a];
-    const b = positions[edge.b];
-
-    const opacity = edge.opacity *
-      (.76+.24*Math.sin(t+edge.phase));
-
-    ctx.beginPath();
-
-    ctx.moveTo(a.x,a.y);
-    ctx.lineTo(b.x,b.y);
-
-    ctx.lineWidth = .8;
-
-    ctx.strokeStyle =
-      `rgba(218,35,75,${opacity})`;
-
-    ctx.stroke();
-
-  });
-
-  nodes.forEach((node,index)=>{
-
-    const p = positions[index];
-
-    const opacity = node.opacity *
-      (.75+.25*Math.sin(t*1.5+node.phase));
-
-    ctx.beginPath();
-
-    ctx.arc(
-      p.x,p.y,node.radius,0,Math.PI*2
-    );
-
-    ctx.fillStyle =
-      `rgba(255,99,137,${opacity})`;
-
-    ctx.fill();
-
-    if(node.radius > 1.45){
-
-      ctx.beginPath();
-
-      ctx.arc(p.x,p.y,4,0,Math.PI*2);
-
-      ctx.fillStyle =
-        `rgba(255,35,85,${opacity*.13})`;
-
-      ctx.fill();
-
+(async () => {
+  try {
+    me = await api("/api/me");
+    render();
+    if (me.user) await loadHistory();
+    const order = new URLSearchParams(location.search).get("order");
+    if (order && me.user) {
+      const data = await api("/api/payment/status/" + encodeURIComponent(order));
+      me.user = data.user;
+      render();
+      toast(data.status === "paid" ? "Оплата прошла." : "Оплата пока не подтверждена.");
+      history.replaceState(null, "", "/");
     }
-
-  });
-
-  pulses.forEach(pulse=>{
-
-    const edge = edges[pulse.edge];
-
-    if(!edge)return;
-
-    const a = positions[edge.a];
-    const b = positions[edge.b];
-
-    const x = a.x +
-      (b.x-a.x)*pulse.progress;
-
-    const y = a.y +
-      (b.y-a.y)*pulse.progress;
-
-    ctx.beginPath();
-
-    ctx.arc(x,y,1.8,0,Math.PI*2);
-
-    ctx.fillStyle = "#ffd4de";
-    ctx.shadowColor = "#ff174d";
-    ctx.shadowBlur = 10;
-
-    ctx.fill();
-
-    ctx.shadowBlur = 0;
-
-    if(!reduced){
-
-      pulse.progress += pulse.speed;
-
-      if(pulse.progress > 1){
-
-        pulse.progress = 0;
-
-        pulse.edge = Math.floor(
-          Math.random()*edges.length
-        );
-
-      }
-
-    }
-
-  });
-
-  if(!reduced){
-    frame = requestAnimationFrame(draw);
+  } catch (err) {
+    toast(err.message);
   }
-
-}
-
-function start(){
-
-  if(frame)cancelAnimationFrame(frame);
-
-  frame = null;
-
-  generate();
-
-  draw(performance.now());
-
-}
-
-window.addEventListener("pointermove",e=>{
-
-  if(reduced)return;
-
-  targetX =
-    (e.clientX/window.innerWidth-.5)*2;
-
-  targetY =
-    (e.clientY/window.innerHeight-.5)*2;
-
-},{passive:true});
-
-let resizeTimer;
-
-window.addEventListener("resize",()=>{
-
-  clearTimeout(resizeTimer);
-
-  resizeTimer = setTimeout(start,180);
-
-});
-
-document.addEventListener(
-  "visibilitychange",
-  ()=>{
-
-    if(!document.hidden)start();
-
-  }
-);
-
-const observer = new MutationObserver(()=>{
-
-  if(!document.body.classList.contains("chat-mode")){
-    start();
-  }
-
-});
-
-observer.observe(document.body,{
-  attributes:true,
-  attributeFilter:["class"]
-});
-
-start();
+})();
 
 })();
