@@ -1,0 +1,14 @@
+{$DOMAIN} {
+
+    encode gzip zstd
+
+    reverse_proxy blackgpt:8000
+
+    header {
+        -Server
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+
+}

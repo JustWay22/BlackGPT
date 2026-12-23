@@ -1,0 +1,55 @@
+services:
+
+  blackgpt:
+
+    build: .
+
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    volumes:
+      - blackgpt_data:/app/data
+
+    expose:
+      - "8000"
+
+    networks:
+      - blackgpt_network
+
+  caddy:
+
+    image: caddy:2-alpine
+
+    restart: unless-stopped
+
+    depends_on:
+      - blackgpt
+
+    environment:
+      DOMAIN: ${DOMAIN}
+
+    ports:
+      - "80:80"
+      - "443:443"
+
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+    networks:
+      - blackgpt_network
+
+volumes:
+
+  blackgpt_data:
+
+  caddy_data:
+
+  caddy_config:
+
+networks:
+
+  blackgpt_network:

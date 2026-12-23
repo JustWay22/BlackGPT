@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+ content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+<meta name="theme-color" content="#070708">
+
+<title>BLACKGPT — ИИ без цензуры</title>
+
+<meta name="description"
+ content="Задавай сложные вопросы. Получай прямые ответы. Попробуй BLACKGPT бесплатно.">
+
+<link rel="stylesheet" href="/static/style.css">
+
+<script defer src="/static/brain.js"></script>
+<script defer src="/static/app.js"></script>
+
+</head>
+
+<body>
+
+<div class="background"></div>
+
+<header>
+
+<button class="logo" id="home">
+ BLACK<span>GPT</span>
+</button>
+
+<nav>
+
+<button id="pricing">
+ Тарифы
+</button>
+
+<button id="account" class="glass nav-account">
+ Войти
+</button>
+
+</nav>
+
+</header>
+
+<main>
+
+<section class="welcome" id="welcome">
+
+<div class="brain-container">
+ <div class="brain-glow"></div>
+ <canvas id="brain" aria-hidden="true"></canvas>
+</div>
+
+<h1>
+ ИИ БЕЗ <span>ЦЕНЗУРЫ.</span>
+</h1>
+
+<p class="subtitle">
+ Спрашивай то, о чём другие молчат.
+</p>
+
+</section>
+
+<section id="conversation"
+ class="conversation hidden"
+ aria-label="Переписка">
+
+<div id="messages"></div>
+
+</section>
+
+<div class="composer-wrap">
+
+<form id="composer" class="composer glass">
+
+<textarea
+ id="prompt"
+ rows="2"
+ maxlength="6000"
+ aria-label="Задать вопрос BLACKGPT"
+ placeholder="Что ты действительно хочешь узнать?"
+></textarea>
+
+<div class="composer-actions">
+
+<button
+ type="button"
+ class="deep"
+ id="deep"
+ aria-pressed="false">
+
+<svg viewBox="0 0 24 24"
+ fill="none"
+ stroke="currentColor"
+ stroke-width="1.7">
+
+<path d="M12 4C8 0 3 5 5 9C0 12 4 18 7 17C6 22 11 23 12 20C14 23 19 22 18 17C22 18 24 11 19 9C21 5 16 0 12 4ZM12 4V20M5 9L9 11M19 9L15 11M7 17L10 15M18 17L15 15"/>
+
+</svg>
+
+Глубокий анализ
+
+</button>
+
+<button
+ id="send"
+ class="send"
+ type="submit"
+ aria-label="Отправить сообщение">
+
+<svg viewBox="0 0 24 24"
+ fill="none"
+ stroke="currentColor"
+ stroke-width="2.2"
+ stroke-linecap="round"
+ stroke-linejoin="round">
+
+<path d="M12 20V4M5 11L12 4L19 11"/>
+
+</svg>
+
+</button>
+
+</div>
+
+</form>
+
+<div class="trial" id="trial">
+
+<button id="try">
+ Попробуй бесплатно
+ <span>↗</span>
+</button>
+
+<p id="trialText">
+ Два запроса после регистрации · Без карты
+</p>
+
+</div>
+
+<div id="balance" class="balance hidden">
+
+<span id="remaining"></span>
+
+<button id="upgrade">
+ BLACKGPT PRO ↗
+</button>
+
+</div>
+
+</div>
+
+<div class="suggestions" id="suggestions">
+
+<button data-prompt="Разбери мою бизнес-идею и найди слабые места.">
+ Бизнес
+</button>
+
+<button data-prompt="Как распознать психологическую манипуляцию?">
+ Психология
+</button>
+
+<button data-prompt="Почему я много работаю, но не становлюсь богаче?">
+ Деньги
+</button>
+
+<button data-prompt="Помоги мне принять сложное решение.">
+ Личный вопрос
+</button>
+
+</div>
+
+<p class="notice" id="notice">
+ Возможности ответов зависят от подключённой модели.
+</p>
+
+</main>
+
+<dialog id="authModal">
+
+<button class="close" data-close="authModal"
+ aria-label="Закрыть">×</button>
+
+<div class="dialog-brand">
+ BLACK<span>GPT</span>
+</div>
+
+<h2 id="authHeading">
+ Твой вопрос уже здесь.
+</h2>
+
+<p id="authText">
+ Войди или создай аккаунт, чтобы получить
+ бесплатные запросы.
+</p>
+
+<form id="emailForm">
+
+<label for="email">Электронная почта</label>
+
+<input
+ id="email"
+ type="email"
+ autocomplete="email"
+ placeholder="name@example.com"
+ required>
+
+<button class="primary" id="emailButton" type="submit">
+ Получить код →
+</button>
+
+</form>
+
+<form id="codeForm" class="hidden">
+
+<label for="code">Код из письма</label>
+
+<input
+ id="code"
+ type="text"
+ maxlength="6"
+ pattern="[0-9]{6}"
+ inputmode="numeric"
+ autocomplete="one-time-code"
+ placeholder="000000"
+ required>
+
+<button class="primary" id="codeButton" type="submit">
+ Продолжить →
+</button>
+
+<button class="quiet" id="changeEmail" type="button">
+ Изменить почту
+</button>
+
+</form>
+
+<p class="error" id="authError" role="alert"></p>
+
+</dialog>
+
+<dialog id="payModal">
+
+<button class="close" data-close="payModal"
+ aria-label="Закрыть">×</button>
+
+<div class="dialog-brand">
+ BLACKGPT <span>PRO</span>
+</div>
+
+<h2>Продолжим?</h2>
+
+<p id="payDescription">
+ Больше возможностей для твоих задач.
+</p>
+
+<div class="price-box">
+
+<strong id="price"></strong>
+
+<span id="period"></span>
+
+</div>
+
+<ul>
+
+<li id="quota"></li>
+
+<li>Глубокий анализ</li>
+
+<li>История переписки</li>
+
+<li>Без автоматического продления</li>
+
+</ul>
+
+<button class="primary" id="buy">
+ Перейти к оплате →
+</button>
+
+<button class="quiet" data-close="payModal">
+ Вернуться к диалогу
+</button>
+
+<p class="error" id="payError" role="alert"></p>
+
+</dialog>
+
+<dialog id="profileModal">
+
+<button class="close" data-close="profileModal"
+ aria-label="Закрыть">×</button>
+
+<div class="dialog-brand">
+ BLACK<span>GPT</span>
+</div>
+
+<h2>Твой аккаунт</h2>
+
+<p id="profileEmail"></p>
+
+<div class="price-box">
+
+<strong id="profilePlan"></strong>
+
+<span id="profileBalance"></span>
+
+</div>
+
+<button class="primary" id="profilePro">
+ Открыть BLACKGPT PRO
+</button>
+
+<button class="quiet" id="clear">
+ Удалить историю переписки
+</button>
+
+<button class="quiet" id="logout">
+ Выйти из аккаунта
+</button>
+
+</dialog>
+
+<div id="toast" class="toast hidden" role="status"></div>
+
+</body>
+</html>
